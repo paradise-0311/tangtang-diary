@@ -563,6 +563,51 @@ test(engine + " mobile: existing IndexedDB survives interrupted startup and file
   }
 });
 
+test(engine + " mobile: chart axes show ml and normalize historical g weights to kg", {timeout:45000}, async () => {
+  const context=await mobile();
+  try {
+    await context.addInitScript(()=>Object.defineProperty(Navigator.prototype,"canShare",{value:()=>false,configurable:true}));
+    const page=await context.newPage();
+    await page.goto(origin+prefix);
+    await ready(page);
+    const weights=[[2600,"g"],[2.75,"kg"],[2700,"g"]].map(([value,unit],index)=>({
+      record_id:"unit-weight-"+index,type:"weight",payload:{value,unit},
+      occurred_at:`2026-01-0${index+1}T12:00:00+08:00`
+    }));
+    const records=[...weights,
+      {...weights[0],record_id:"deleted-weight",deleted_at:"2026-01-04T12:00:00+08:00",payload:{value:9000,unit:"g"}},
+      {...olderRecords.find(r=>r.type==="bottle"),occurred_at:"2026-01-03T13:00:00+08:00"}
+    ];
+    await nav(page,"settings");
+    await upload(page,{...legacy,records});
+    await confirmRestore(page);
+    await toast(page,"备份已恢复");
+    await nav(page,"health");
+    const weight=page.getByRole("img",{name:"体重变化折线（kg）"});
+    assert.equal(await weight.locator(".chart-unit").textContent(),"kg");
+    assert.deepEqual(await weight.locator(".chart-tick").allTextContents(),["2.75","2.6"]);
+    assert.deepEqual((await weight.locator("circle title").allTextContents()).map(title=>title.split(" · ")[1]),
+      ["2.6 kg","2.75 kg","2.7 kg"]);
+    await nav(page,"today");
+    await btn(page,"record-history","bottle").click();
+    const milk=page.getByRole("img",{name:"每日总奶量折线"});
+    assert.equal(await milk.locator(".chart-unit").textContent(),"ml");
+    assert.match(await milk.locator("circle title").textContent(),/45 ml/);
+    await nav(page,"settings");
+    assert.deepEqual(JSON.parse(await getBackup(page)).records,records);
+
+    const flat=weights.slice(0,2).map((record,index)=>({...record,payload:{value:index?2.5:2500,unit:index?"kg":"g"}}));
+    await upload(page,{...legacy,records:flat});
+    await confirmRestore(page);
+    await toast(page,"备份已恢复");
+    await nav(page,"health");
+    assert.deepEqual(await weight.locator(".chart-tick").allTextContents(),["2.5"]);
+    assert.equal(new Set(await weight.locator("circle").evaluateAll(points=>points.map(point=>point.getAttribute("cy")))).size,1);
+  } finally {
+    await context.close();
+  }
+});
+
 test(engine + " mobile: home entries show the latest live record and open its history", {timeout:45000}, async () => {
   const context=await mobile();
   try {

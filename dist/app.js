@@ -399,7 +399,7 @@ import { BACKUP_LIMIT, RECORD_LIMIT, RECORD_TYPES, bilirubinAverage, makeBackup,
     </section>`;
   }
   function milkTrendPlot(days, available) {
-    const left=35, right=296, top=11, bottom=109;
+    const left=35, right=296, top=27, bottom=109;
     const peak = Math.max(10,...available.map(day=>day.total));
     const step = 10 ** Math.floor(Math.log10(peak));
     const ceiling = Math.ceil(peak/step)*step;
@@ -426,6 +426,7 @@ import { BACKUP_LIMIT, RECORD_LIMIT, RECORD_TYPES, bilirubinAverage, makeBackup,
     return `<figure class="milk-trend-plot">
       <svg viewBox="0 0 310 136" role="img" aria-label="每日总奶量折线" aria-describedby="milk-trend-values">
         <desc id="milk-trend-values">${summary}${hasGaps?"。无记录的日期留空。":""}</desc>
+        <text class="chart-unit" x="${left-6}" y="14" text-anchor="end">ml</text>
         ${ticks.join("")}
         ${dateLabels.join("")}
         <path d="${path}"/>
@@ -481,14 +482,22 @@ import { BACKUP_LIMIT, RECORD_LIMIT, RECORD_TYPES, bilirubinAverage, makeBackup,
     const values = records.filter((r) => r.type === type &&
       (type !== "weight" || ["g","kg"].includes(r.payload.unit))).reverse().map((r) => {
       const raw = Number(r.payload.value);
-      return { v: type === "weight" && r.payload.unit === "kg" ? raw*1000 : raw, when:r.occurred_at };
+      return { v: type === "weight" && r.payload.unit === "g" ? raw/1000 : raw, when:r.occurred_at };
     }).filter((o) => Number.isFinite(o.v));
     if (values.length < 2) return '<p>再记录几次后，这里会显示变化趋势。</p>';
     const arr = values.slice(-8), min = Math.min(...arr.map(o=>o.v)), max=Math.max(...arr.map(o=>o.v));
-    const spread = max-min || 1;
-    const points = arr.map((o,i) => ({ x: 15 + i*(280/(arr.length-1)), y: 65-((o.v-min)/spread)*42 }));
+    const unit = type === "weight" ? "kg" : "";
+    const label = value => Number(value.toFixed(3));
+    const left=45, right=295, top=26, bottom=65;
+    const plotY = value => max===min ? (top+bottom)/2 : bottom-((value-min)/(max-min))*(bottom-top);
+    const points = arr.map((o,i) => ({ ...o, x: left + i*((right-left)/(arr.length-1)), y:plotY(o.v) }));
     const path = points.map((p,i)=>`${i===0?"M":"L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(" ");
-    return `<div class="trend-box"><svg role="img" viewBox="0 0 310 86" aria-label="历史数值趋势"><path class="chart-grid" d="M10 64H300 M10 22H300"/><path d="${path}"/>${points.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4.7"/>`).join("")}</svg></div>`;
+    const ticks = [...new Set([max,min])].map(value=>`<path class="chart-grid" d="M${left} ${plotY(value)}H${right}"/>
+      <text class="chart-tick" x="${left-8}" y="${plotY(value)+4}" text-anchor="end">${label(value)}</text>`).join("");
+    return `<div class="trend-box"><svg role="img" viewBox="0 0 310 86" aria-label="${type==="weight" ? "体重变化折线（kg）" : "历史数值趋势"}">
+      <desc>${arr.map(o=>formatShortDate(o.when)+" · "+label(o.v)+" "+unit).join("，")}</desc>
+      <text class="chart-unit" x="${left-8}" y="12" text-anchor="end">${unit}</text>${ticks}
+      <path d="${path}"/>${points.map(p=>`<circle cx="${p.x}" cy="${p.y}" r="4.7"><title>${formatShortDate(p.when)} · ${label(p.v)} ${unit}</title></circle>`).join("")}</svg></div>`;
   }
   function renderHealth(records) {
     const newest = type => records.find(r=>r.type===type);
@@ -501,7 +510,7 @@ import { BACKUP_LIMIT, RECORD_LIMIT, RECORD_TYPES, bilirubinAverage, makeBackup,
         ${healthCard("weight","最近体重",weight ? `${escapeHtml(weight.payload.value)} <small>${escapeHtml(weight.payload.unit)}</small>` : "",weight ? formatShortDate(weight.occurred_at) : "")}
         ${healthCard("medication","最近用药",med ? `<small>${escapeHtml(med.payload.name)}</small>` : "",med ? formatShortDate(med.occurred_at) : "")}
       </div>
-      <div class="trend-card"><h3>体重变化</h3>${trendMarkup("weight",records)}</div>
+      <div class="trend-card"><h3>体重变化（kg）</h3>${trendMarkup("weight",records)}</div>
     </section>`;
   }
   function settingsRow(iconName,label,description,right,action) {
